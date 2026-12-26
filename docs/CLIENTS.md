@@ -21,11 +21,11 @@ Regístralo con el CLI (scope `user` = disponible en todos tus proyectos):
 claude mcp add -s user -t http mineru http://localhost:8202/mcp
 ```
 
-Si el server tiene `MCP_AUTH_TOKEN`, pasa el header:
+Si el server tiene `MCP_AUTH_TOKEN` (obligatorio fuera de loopback), pasa el header. Tu shell expande la variable al registrar y Claude Code guarda el valor literal en `~/.claude.json`, así que protege ese archivo:
 
 ```bash
 claude mcp add -s user -t http mineru http://localhost:8202/mcp \
-  --header "Authorization: Bearer <tu-token>"
+  --header "Authorization: Bearer ${MINERU_MCP_TOKEN}"
 ```
 
 > ⚠️ **Las tools aparecen en sesiones NUEVAS**, no en la sesión donde registraste el server. Verifica con `claude mcp list`.

@@ -1,5 +1,8 @@
 """FastMCP server + entry point (stdio/HTTP)."""
 
+import hmac
+import ipaddress
+import logging
 import os
 import sys
 from importlib.metadata import version
@@ -18,15 +21,73 @@ from .tools.tasks import get_task_result, get_task_status, submit_parse_task
 mcp = FastMCP("mineru", version=version("mineru-mcp"))
 
 
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8202
+MIN_AUTH_TOKEN_LEN = 32
+
+logger = logging.getLogger(__name__)
+
+
 class BearerAuthMiddleware(BaseHTTPMiddleware):
+    """Exige `Authorization: Bearer <token>` en toda ruta HTTP (mcp, sse, health y 404 incluidos)."""
+
+    def __init__(self, app, token: str):
+        super().__init__(app)
+        self._token = token.encode("utf-8")
+
     async def dispatch(self, request, call_next):
-        token = os.getenv("MCP_AUTH_TOKEN")
-        if token:
-            header = request.headers.get("authorization", "")
-            expected = f"Bearer {token}"
-            if header != expected:
-                return JSONResponse({"error": "unauthorized"}, status_code=401)
+        scheme, _, value = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(value.encode("utf-8"), self._token):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
         return await call_next(request)
+
+
+def is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _abort(message: str):
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def load_auth_token(host: str) -> str | None:
+    """Lee MCP_AUTH_TOKEN. Fuera de loopback es obligatorio; nunca imprime su valor."""
+    token = os.getenv("MCP_AUTH_TOKEN", "").strip()
+    if not token:
+        if not is_loopback(host):
+            _abort(
+                f"MCP_AUTH_TOKEN no está definido y MCP_HOST={host!r} no es loopback: "
+                "el server HTTP no arranca sin autenticación."
+            )
+        logger.warning("MCP_AUTH_TOKEN no está definido: el server HTTP corre SIN autenticación (solo loopback).")
+        return None
+    if len(token) < MIN_AUTH_TOKEN_LEN:
+        _abort(f"MCP_AUTH_TOKEN debe tener al menos {MIN_AUTH_TOKEN_LEN} caracteres.")
+    return token
+
+
+def resolve_bind() -> tuple[str, int]:
+    return os.getenv("MCP_HOST", DEFAULT_HOST), int(os.getenv("MCP_PORT", str(DEFAULT_PORT)))
+
+
+def build_http_app(host: str):
+    token = load_auth_token(host)
+    app = mcp.http_app(stateless_http=True)
+    if token:
+        app.add_middleware(BearerAuthMiddleware, token=token)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    return app
 
 
 @mcp.tool(
@@ -139,21 +200,12 @@ async def _mineru_health() -> str:
 
 def main():
     use_stdio = "--stdio" in sys.argv or os.getenv("MCP_TRANSPORT") == "stdio"
-    port = int(os.getenv("MCP_PORT", "8202"))
-    host = os.getenv("MCP_HOST", "0.0.0.0")
 
     if use_stdio:
         mcp.run(transport="stdio")
     else:
-        app = mcp.http_app(stateless_http=True)
-        app.add_middleware(BearerAuthMiddleware)
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
-        uvicorn.run(app, host=host, port=port, log_level="info")
+        host, port = resolve_bind()
+        uvicorn.run(build_http_app(host), host=host, port=port, log_level="info")
 
 
 if __name__ == "__main__":

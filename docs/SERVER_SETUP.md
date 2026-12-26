@@ -73,6 +73,9 @@ WorkingDirectory=%h/Sites/mineru-mcp
 Environment="MINERU_URL=http://127.0.0.1:8000"
 Environment="MCP_PORT=8202"
 Environment="MCP_HOST=0.0.0.0"
+# Token bearer obligatorio con MCP_HOST fuera de loopback; el server no arranca sin él.
+# Archivo con permisos 600 que contiene solo MCP_AUTH_TOKEN=... (ver README, "Autenticación bearer").
+EnvironmentFile=%h/.config/mineru-mcp.env
 ExecStart=%h/Sites/mineru-mcp/.venv/bin/mineru-mcp
 Restart=on-failure
 RestartSec=3
