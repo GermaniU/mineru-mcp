@@ -9,6 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MINERU_URL=http://host.docker.internal:8000 \
     # Dentro del contenedor hay que escuchar en todas las interfaces para que
     # el port mapping funcione; publica el puerto solo en 127.0.0.1 del host.
+    # Fuera de loopback el server exige MCP_AUTH_TOKEN: pásalo con
+    # `docker run -e MCP_AUTH_TOKEN ...` o --env-file, o el contenedor sale con exit 1.
     MCP_HOST=0.0.0.0 \
     MCP_PORT=8202
 

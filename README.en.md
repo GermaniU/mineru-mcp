@@ -102,12 +102,39 @@ Create a `.env` file or export environment variables:
 | `MINERU_PARSE_METHOD` | `auto` | Extraction method when a call leaves it empty (`auto`, `txt`, `ocr`). |
 | `MINERU_LANG` | `es` | OCR language when a call leaves it empty. |
 | `MINERU_SYSTEMCTL_SCOPE` | `user` | Where the `mineru-api` unit lives, used to wake it and check its state: `user` (`systemctl --user`) or `system` (`/etc/systemd/system`). Any other value stops the server from starting. |
-| `MCP_HOST` | `0.0.0.0` | Host binding for HTTP mode. |
+| `MCP_HOST` | `127.0.0.1` | Host binding for HTTP mode. Outside loopback (`0.0.0.0`, a LAN or tailnet IP) the server **refuses to start** without `MCP_AUTH_TOKEN`. |
 | `MCP_PORT` | `8202` | Port for HTTP mode. |
-| `MCP_AUTH_TOKEN` | *(empty = no auth)* | If set, HTTP mode requires `Authorization: Bearer <token>` on every request. |
+| `MCP_AUTH_TOKEN` | *(required outside loopback; min. 32 characters)* | HTTP mode requires `Authorization: Bearer <token>` on every request. |
 | `MCP_TRANSPORT` | *(empty = HTTP)* | `stdio` is the same as passing `--stdio`. |
 
 What each setting protects and what it doesn't: [SECURITY.md](SECURITY.md).
+
+### Bearer authentication (HTTP mode)
+
+- `MCP_HOST` defaults to `127.0.0.1`. If you set it to anything that is not loopback (`0.0.0.0`, a LAN or tailnet IP, a hostname) **and `MCP_AUTH_TOKEN` is missing, the process exits with code 1** and a message that never prints values. A token shorter than 32 characters also prevents startup.
+- On loopback without a token it starts but logs a warning: any local process can call it.
+- With a token, **every** HTTP route (`/mcp`, `/sse`, `/health` and unknown paths) answers `401 {"error":"unauthorized"}` unless `Authorization: Bearer <token>` is valid. The comparison is constant-time. No endpoint is left open: the server has no `/health` of its own, and the `mineru_health` tool is only reachable through the authenticated `/mcp`. The CORS preflight (`OPTIONS`) carries no credentials and is answered before auth; it returns no data.
+- stdio does not use a token.
+
+Generate the token and keep it in an env file readable only by your user (never in the repo or in the unit):
+
+```bash
+install -m 600 /dev/null ~/.config/mineru-mcp.env
+printf 'MCP_AUTH_TOKEN=%s\n' "$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" >> ~/.config/mineru-mcp.env
+# in the systemd unit: EnvironmentFile=%h/.config/mineru-mcp.env
+```
+
+Client side: the same value goes in the header, referenced by variable so it is not written in the config. Hermes example (`${env:VAR}` fails closed if the variable is missing):
+
+```yaml
+mcp_servers:
+  mineru:
+    url: "http://pop-os:8202/mcp"
+    headers:
+      Authorization: "Bearer ${env:MINERU_MCP_TOKEN}"
+```
+
+With curl: `-H "Authorization: Bearer ${MINERU_MCP_TOKEN}"`.
 
 ---
 
@@ -194,7 +221,7 @@ curl -sS -X POST http://localhost:8202/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mineru_health","arguments":{}}}'
 ```
 
-With `MCP_AUTH_TOKEN`, add `-H "Authorization: Bearer <token>"`.
+With a token set (required outside loopback), add `-H "Authorization: Bearer <token>"`.
 
 For the full check (health + a real parse of two pages of an arXiv paper), run the GIF demo:
 

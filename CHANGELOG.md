@@ -7,6 +7,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar]
 
+### Seguridad
+- **Bearer obligatorio fuera de loopback** en el modo HTTP. `MCP_HOST` pasa de `0.0.0.0` a `127.0.0.1` por defecto; con un host que no es loopback y sin `MCP_AUTH_TOKEN` el server termina con exit 1 (sin imprimir valores), igual que con un token de menos de 32 caracteres. En loopback sin token arranca con una advertencia. Toda ruta responde 401 sin bearer válido y la comparación es de tiempo constante. **Cambio incompatible**: los despliegues con `MCP_HOST=0.0.0.0` (incluida la imagen Docker) deben definir `MCP_AUTH_TOKEN` y los clientes enviar el header. Patrón de AgentPlatform PR 98.
+
 ### Añadido
 - `MINERU_SYSTEMCTL_SCOPE` (`user` por defecto, o `system`): scope de systemd de la unit `mineru-api` para el wake-on-demand y `mineru_health`. Un valor inválido impide arrancar el server con un error que nombra la variable.
 - **Demo grabada contra un `mineru-api` real**: `scripts/demo_parse.py` habla MCP (`mineru_health` → `parse_document` de dos páginas de *Attention Is All You Need*, enviadas en base64) y es la fuente de `docs/assets/demo.gif`, que va bajo el hero del README.

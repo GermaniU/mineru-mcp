@@ -15,13 +15,13 @@ Este documento explica qué protege `mineru-mcp`, qué **no** protege y cómo re
 | Riesgo | Cómo se mitiga |
 |---|---|
 | Tus documentos terminan en un servidor de terceros | Si `MINERU_URL` no apunta a loopback (`localhost`, `127.0.0.1`, `0.0.0.0`) o a `host.docker.internal`, las tools de parseo **se niegan a enviar** el archivo. |
-| Otro equipo de la red usa el server en modo HTTP | `MCP_AUTH_TOKEN` opcional: si está definido, cada request HTTP debe traer `Authorization: Bearer <token>`. |
+| Otro equipo de la red usa el server en modo HTTP | `MCP_AUTH_TOKEN` es obligatorio fuera de loopback (el server no arranca sin él, y `MCP_HOST` vale `127.0.0.1` por defecto): cada request HTTP, en cualquier ruta, debe traer `Authorization: Bearer <token>`. |
 | Formatos inesperados | Solo se aceptan `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.png`, `.jpg` y `.jpeg`. |
 | El contenedor compromete el host | La imagen Docker corre como usuario sin privilegios (`uid 10001`) y no monta nada del host. |
 
 ### Lo que NO protege
 
-- **El modo HTTP sin token.** Por defecto escucha en `0.0.0.0:8202` y sin `MCP_AUTH_TOKEN` cualquiera que llegue al puerto puede parsear documentos y, con `file_path`, **leer cualquier archivo soportado al que tenga acceso el usuario del proceso**. Úsalo solo en una red de confianza, define el token, o cambia `MCP_HOST` a `127.0.0.1`.
+- **El modo HTTP en loopback sin token.** Arranca con una advertencia: cualquier proceso local del equipo puede parsear documentos y, con `file_path`, **leer cualquier archivo soportado al que tenga acceso el usuario del proceso**. Fuera de loopback eso ya no es posible: sin `MCP_AUTH_TOKEN` el server no arranca.
 - **`file_path` es una ruta del servidor**, no del cliente. Quien puede llamar a la tool puede pedir cualquier ruta legible por el proceso. En Docker eso se limita al sistema de archivos del contenedor.
 - **CORS abierto en modo HTTP** (`allow_origins=["*"]`). Si lo expones sin token, una página web que visites podría llamarlo desde tu navegador. Con `MCP_AUTH_TOKEN` el navegador no tiene el token y la llamada falla.
 - **La comprobación de `MINERU_URL` es por prefijo de la URL**, no resuelve DNS. Protege contra un error de configuración, no contra alguien que ya controla tus variables de entorno.
@@ -35,8 +35,8 @@ Este documento explica qué protege `mineru-mcp`, qué **no** protege y cómo re
 | Ajuste | Recomendación |
 |---|---|
 | Transporte | stdio (`--stdio`) si el cliente corre en la misma máquina. HTTP solo si varios clientes de tu red lo comparten. |
-| `MCP_AUTH_TOKEN` | Defínelo siempre que uses HTTP fuera de loopback. |
-| `MCP_HOST` | `127.0.0.1` si no necesitas acceso desde la red. En Docker usa `-p 127.0.0.1:8202:8202`. |
+| `MCP_AUTH_TOKEN` | Obligatorio fuera de loopback (mín. 32 caracteres, generado con `secrets.token_urlsafe(32)` y guardado en un `EnvironmentFile` con permisos 600). |
+| `MCP_HOST` | `127.0.0.1` (default) si no necesitas acceso desde la red. En Docker el contenedor escucha en `0.0.0.0`, así que exige `-e MCP_AUTH_TOKEN` y conviene publicar con `-p 127.0.0.1:8202:8202`. |
 | `MINERU_URL` | Loopback (`http://127.0.0.1:8000`) o, en Docker, `http://host.docker.internal:8000`. |
 
 ---
